@@ -152,6 +152,7 @@ fn main() -> Result<()> {
         cursor,
         windsurf,
         codex,
+        opencode,
         all,
         global,
         no_index,
@@ -161,11 +162,11 @@ fn main() -> Result<()> {
         max_file_size,
     }) = &cli.command
     {
-        let (claude, cursor, windsurf, codex) =
-            if *all || (!*claude && !*cursor && !*windsurf && !*codex) {
-                (true, true, true, true)
+        let (claude, cursor, windsurf, codex, opencode) =
+            if *all || (!*claude && !*cursor && !*windsurf && !*codex && !*opencode) {
+                (true, true, true, true, true)
             } else {
-                (*claude, *cursor, *windsurf, *codex)
+                (*claude, *cursor, *windsurf, *codex, *opencode)
             };
 
         let opts = init::InitOptions {
@@ -174,6 +175,7 @@ fn main() -> Result<()> {
             cursor,
             windsurf,
             codex,
+            opencode,
             global: *global,
             generate_index: !no_index,
             force: *force,

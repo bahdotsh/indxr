@@ -1987,7 +1987,12 @@ pub(super) fn tool_get_token_estimate(workspace: &WorkspaceIndex, args: &Value) 
             "full_file_lines": file.lines,
             "savings": format!("read_source saves ~{} tokens ({}% reduction)",
                 full_file_tokens.saturating_sub(symbol_tokens),
-                if full_file_tokens > 0 { 100 - (symbol_tokens * 100 / full_file_tokens) } else { 0 }
+                if full_file_tokens > 0 {
+                    let ratio = (symbol_tokens as u64 * 100) / full_file_tokens as u64;
+                    100u64.saturating_sub(ratio)
+                } else {
+                    0
+                }
             )
         }))
     } else {
@@ -2064,7 +2069,7 @@ pub(super) fn tool_search_relevant(workspace: &WorkspaceIndex, args: &Value) -> 
     }
 
     // Sort by score descending
-    results.sort_by(|a, b| b.score.cmp(&a.score));
+    results.sort_by_key(|b| std::cmp::Reverse(b.score));
     results.truncate(limit);
 
     let total = results.len();
@@ -2795,7 +2800,7 @@ pub(super) fn tool_wiki_search(store: &crate::wiki::store::WikiStore, args: &Val
         })
         .collect();
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.sort_by_key(|b| std::cmp::Reverse(b.0));
     scored.truncate(limit);
 
     let results: Vec<Value> = scored

@@ -16,6 +16,7 @@ pub struct InitOptions {
     pub cursor: bool,
     pub windsurf: bool,
     pub codex: bool,
+    pub opencode: bool,
     pub global: bool,
     pub generate_index: bool,
     pub force: bool,
@@ -39,6 +40,7 @@ pub fn run_init(opts: InitOptions) -> Result<()> {
         opts.cursor.then_some("Cursor"),
         opts.windsurf.then_some("Windsurf"),
         opts.codex.then_some("Codex CLI"),
+        opts.opencode.then_some("OpenCode"),
     ]
     .into_iter()
     .flatten()
@@ -75,6 +77,9 @@ pub fn run_init(opts: InitOptions) -> Result<()> {
         }
         if opts.codex {
             results.extend(setup_codex_global(&home, opts.force, rtk_detected)?);
+        }
+        if opts.opencode {
+            results.extend(setup_opencode_global(&home, opts.force, rtk_detected)?);
         }
 
         print_summary(&results, |path| display_home(path, &home));
@@ -114,6 +119,14 @@ pub fn run_init(opts: InitOptions) -> Result<()> {
         }
         if opts.codex {
             results.extend(setup_codex(&root, opts.force, rtk_detected, is_workspace)?);
+        }
+        if opts.opencode {
+            results.extend(setup_opencode(
+                &root,
+                opts.force,
+                rtk_detected,
+                is_workspace,
+            )?);
         }
 
         results.push(setup_gitignore(&root)?);
@@ -345,6 +358,59 @@ args = ["serve", "."]
     }
 }
 
+/// Merge the indxr MCP server entry into an existing JSON config file (OpenCode format),
+/// preserving all other servers and fields. OpenCode uses a top-level `mcp` object with
+/// entries shaped `{ type: "local", command: [...], enabled: true }`.
+fn merge_mcp_server_opencode(path: &Path, force: bool) -> Result<WriteResult> {
+    use serde_json::json;
+
+    let indxr_server = json!({
+        "type": "local",
+        "command": ["indxr", "serve", "."],
+        "enabled": true
+    });
+
+    if path.exists() {
+        let content = fs::read_to_string(path)?;
+        let mut doc: serde_json::Value = serde_json::from_str(&content).map_err(|e| {
+            anyhow::anyhow!(
+                "failed to parse {}: {}. Fix the JSON syntax or delete the file and retry.",
+                path.display(),
+                e
+            )
+        })?;
+
+        if doc.get("mcp").and_then(|s| s.get("indxr")).is_some() && !force {
+            return Ok(WriteResult::Skipped(
+                path.to_path_buf(),
+                "indxr server already configured",
+            ));
+        }
+
+        // Ensure mcp is an object (overwrite if wrong type)
+        match doc.get("mcp") {
+            Some(serde_json::Value::Object(_)) => {}
+            _ => {
+                doc["mcp"] = json!({});
+            }
+        }
+        doc["mcp"]["indxr"] = indxr_server;
+
+        fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")?;
+        Ok(WriteResult::Updated(path.to_path_buf()))
+    } else {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let doc = json!({
+            "$schema": "https://opencode.ai/config.json",
+            "mcp": { "indxr": indxr_server }
+        });
+        fs::write(path, serde_json::to_string_pretty(&doc)? + "\n")?;
+        Ok(WriteResult::Created(path.to_path_buf()))
+    }
+}
+
 fn setup_claude(
     root: &Path,
     force: bool,
@@ -439,6 +505,27 @@ fn setup_codex(
     Ok(results)
 }
 
+fn setup_opencode(
+    root: &Path,
+    force: bool,
+    include_rtk: bool,
+    is_workspace: bool,
+) -> Result<Vec<WriteResult>> {
+    let results = vec![
+        write_file_safe(
+            &root.join(".opencode/opencode.json"),
+            &opencode_json_content(is_workspace),
+            force,
+        )?,
+        write_file_safe(
+            &root.join("AGENTS.md"),
+            &agents_md_content(include_rtk),
+            force,
+        )?,
+    ];
+    Ok(results)
+}
+
 fn detect_rtk() -> bool {
     ProcessCommand::new("rtk")
         .arg("--version")
@@ -512,6 +599,20 @@ fn setup_codex_global(home: &Path, force: bool, include_rtk: bool) -> Result<Vec
         // Create or append to ~/.codex/AGENTS.md
         append_or_create_instructions(
             &home.join(".codex/AGENTS.md"),
+            &agents_md_content(include_rtk),
+            "indxr MCP tools",
+        )?,
+    ];
+    Ok(results)
+}
+
+fn setup_opencode_global(home: &Path, force: bool, include_rtk: bool) -> Result<Vec<WriteResult>> {
+    let results = vec![
+        // Merge indxr into ~/.config/opencode/opencode.json
+        merge_mcp_server_opencode(&home.join(".config/opencode/opencode.json"), force)?,
+        // Create or append to ~/.config/opencode/AGENTS.md
+        append_or_create_instructions(
+            &home.join(".config/opencode/AGENTS.md"),
             &agents_md_content(include_rtk),
             "indxr MCP tools",
         )?,
@@ -859,6 +960,37 @@ args = ["serve", "."]
 /// AGENTS.md content for Codex CLI — analogous to CLAUDE.md.
 fn agents_md_content(include_rtk: bool) -> String {
     rules_body(include_rtk)
+}
+
+/// Project-level .opencode/opencode.json — MCP server config in OpenCode format.
+fn opencode_json_content(all_tools: bool) -> String {
+    if all_tools {
+        r#"{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "indxr": {
+      "type": "local",
+      "command": ["indxr", "serve", ".", "--all-tools"],
+      "enabled": true
+    }
+  }
+}
+"#
+        .to_string()
+    } else {
+        r#"{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "indxr": {
+      "type": "local",
+      "command": ["indxr", "serve", "."],
+      "enabled": true
+    }
+  }
+}
+"#
+        .to_string()
+    }
 }
 
 #[cfg(test)]
@@ -1497,5 +1629,131 @@ mod tests {
     fn test_agents_md_content_with_rtk() {
         let content = agents_md_content(true);
         assert!(content.contains("RTK"));
+    }
+
+    #[test]
+    fn test_setup_opencode_creates_files() {
+        let dir = TempDir::new().unwrap();
+        let results = setup_opencode(dir.path(), false, false, false).unwrap();
+        assert_eq!(results.len(), 2);
+        assert!(dir.path().join(".opencode/opencode.json").exists());
+        assert!(dir.path().join("AGENTS.md").exists());
+        // Verify config content is valid OpenCode JSON
+        let json_content = fs::read_to_string(dir.path().join(".opencode/opencode.json")).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json_content).unwrap();
+        assert_eq!(parsed["mcp"]["indxr"]["type"], "local");
+        // Verify AGENTS.md content
+        let agents_md = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
+        assert!(agents_md.contains("indxr MCP tools"));
+    }
+
+    #[test]
+    fn test_setup_opencode_global() {
+        let dir = TempDir::new().unwrap();
+        let results = setup_opencode_global(dir.path(), false, false).unwrap();
+        assert_eq!(results.len(), 2);
+        // Check ~/.config/opencode/opencode.json has indxr server
+        let json_content =
+            fs::read_to_string(dir.path().join(".config/opencode/opencode.json")).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json_content).unwrap();
+        assert_eq!(parsed["mcp"]["indxr"]["type"], "local");
+        assert_eq!(parsed["mcp"]["indxr"]["command"][0], "indxr");
+        // Check ~/.config/opencode/AGENTS.md
+        let agents_md = fs::read_to_string(dir.path().join(".config/opencode/AGENTS.md")).unwrap();
+        assert!(agents_md.contains("indxr MCP tools"));
+    }
+
+    #[test]
+    fn test_opencode_json_is_valid() {
+        let content = opencode_json_content(false);
+        let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(parsed["$schema"], "https://opencode.ai/config.json");
+        let server = &parsed["mcp"]["indxr"];
+        assert_eq!(server["type"], "local");
+        assert_eq!(server["enabled"], true);
+        let command = server["command"].as_array().unwrap();
+        assert_eq!(command[0], "indxr");
+        assert_eq!(command[1], "serve");
+        assert_eq!(command[2], ".");
+        assert!(!command.iter().any(|a| a == "--all-tools"));
+    }
+
+    #[test]
+    fn test_opencode_json_workspace_includes_all_tools() {
+        let content = opencode_json_content(true);
+        let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
+        let command = parsed["mcp"]["indxr"]["command"].as_array().unwrap();
+        assert!(command.iter().any(|a| a == "--all-tools"));
+    }
+
+    #[test]
+    fn test_merge_mcp_server_opencode_creates_new() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("opencode.json");
+        let result = merge_mcp_server_opencode(&path, false).unwrap();
+        assert!(matches!(result, WriteResult::Created(_)));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(parsed["$schema"], "https://opencode.ai/config.json");
+        assert_eq!(parsed["mcp"]["indxr"]["type"], "local");
+    }
+
+    #[test]
+    fn test_merge_mcp_server_opencode_preserves_existing() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("opencode.json");
+        fs::write(
+            &path,
+            r#"{"$schema":"https://opencode.ai/config.json","model":"anthropic/claude","mcp":{"other":{"type":"local","command":["other"]}}}"#,
+        )
+        .unwrap();
+        let result = merge_mcp_server_opencode(&path, false).unwrap();
+        assert!(matches!(result, WriteResult::Updated(_)));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(parsed["mcp"]["indxr"]["type"], "local");
+        assert_eq!(parsed["mcp"]["other"]["command"][0], "other"); // preserved
+        assert_eq!(parsed["model"], "anthropic/claude"); // preserved
+    }
+
+    #[test]
+    fn test_merge_mcp_server_opencode_skips_existing_indxr() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("opencode.json");
+        fs::write(
+            &path,
+            r#"{"mcp":{"indxr":{"type":"local","command":["indxr","serve","."]}}}"#,
+        )
+        .unwrap();
+        let result = merge_mcp_server_opencode(&path, false).unwrap();
+        assert!(matches!(result, WriteResult::Skipped(_, _)));
+    }
+
+    #[test]
+    fn test_merge_mcp_server_opencode_force_overwrites() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("opencode.json");
+        fs::write(
+            &path,
+            r#"{"mcp":{"indxr":{"type":"local","command":["old"]}}}"#,
+        )
+        .unwrap();
+        let result = merge_mcp_server_opencode(&path, true).unwrap();
+        assert!(matches!(result, WriteResult::Updated(_)));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(parsed["mcp"]["indxr"]["command"][0], "indxr");
+    }
+
+    #[test]
+    fn test_merge_mcp_server_opencode_rejects_malformed() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("opencode.json");
+        fs::write(&path, "{ not valid json !!!").unwrap();
+        let result = merge_mcp_server_opencode(&path, false);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("failed to parse"));
+        // Verify file was NOT overwritten
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not valid json !!!");
     }
 }

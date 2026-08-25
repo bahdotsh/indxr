@@ -651,20 +651,20 @@ fn scan_decls_for_type_flow(
                     });
                 }
             }
-            DeclKind::Field if include_fields => {
-                if normalize_type_names(&decl.signature)
-                    .iter()
-                    .any(|t| t.to_lowercase() == type_lower)
-                {
-                    consumers.push(TypeFlowEntry {
-                        file: file_path.to_string(),
-                        name: decl.name.clone(),
-                        kind: format!("{}", decl.kind),
-                        signature: decl.signature.clone(),
-                        line: decl.line,
-                        role: "consumer".to_string(),
-                    });
-                }
+            DeclKind::Field
+                if include_fields
+                    && normalize_type_names(&decl.signature)
+                        .iter()
+                        .any(|t| t.to_lowercase() == type_lower) =>
+            {
+                consumers.push(TypeFlowEntry {
+                    file: file_path.to_string(),
+                    name: decl.name.clone(),
+                    kind: format!("{}", decl.kind),
+                    signature: decl.signature.clone(),
+                    line: decl.line,
+                    role: "consumer".to_string(),
+                });
             }
             _ => {}
         }
