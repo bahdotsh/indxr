@@ -23,6 +23,7 @@ indxr init [PATH] [OPTIONS]
 - `--cursor` — Set up for Cursor (`.cursor/mcp.json`, `.cursor/rules/indxr.mdc`)
 - `--windsurf` — Set up for Windsurf (`.windsurf/mcp.json`, `.windsurf/rules/indxr.md`)
 - `--codex` — Set up for OpenAI Codex CLI (`.codex/config.toml`, `AGENTS.md`)
+- `--opencode` — Set up for OpenCode (`.opencode/opencode.json`, `AGENTS.md`)
 - `--all` — Set up for all supported agents (default when no agent flag is specified)
 - `--global` — Install to global/user-level config so indxr is available for all projects
 - `--no-index` — Skip generating INDEX.md
@@ -40,6 +41,7 @@ indxr init [PATH] [OPTIONS]
   - Cursor: `~/.cursor/mcp.json` (MCP)
   - Windsurf: `~/.codeium/windsurf/mcp_config.json` (MCP), `~/.codeium/windsurf/memories/global_rules.md` (rules)
   - Codex CLI: `~/.codex/config.toml` (MCP), `~/.codex/AGENTS.md` (instructions)
+  - OpenCode: `~/.config/opencode/opencode.json` (MCP), `~/.config/opencode/AGENTS.md` (instructions)
 - `--global` merges MCP/TOML server entries into existing config files (preserves other servers)
 - Detects deprecated `.cursorrules` and `.windsurfrules` files and suggests removal (rules have moved to `.cursor/rules/indxr.mdc` and `.windsurf/rules/indxr.md`)
 
@@ -427,7 +429,7 @@ indxr serve --watch --debounce-ms 500
 ### Agent Setup
 
 ```bash
-# Set up for all agents (Claude Code, Cursor, Windsurf, Codex CLI)
+# Set up for all agents (Claude Code, Cursor, Windsurf, Codex CLI, OpenCode)
 indxr init
 
 # Claude Code only
@@ -438,6 +440,9 @@ indxr init --cursor --windsurf
 
 # OpenAI Codex CLI only
 indxr init --codex
+
+# OpenCode only
+indxr init --opencode
 
 # Install globally for all projects
 indxr init --global

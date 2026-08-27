@@ -296,11 +296,15 @@ pub enum Command {
         #[arg(long)]
         codex: bool,
 
+        /// Set up for OpenCode (.opencode/opencode.json, AGENTS.md)
+        #[arg(long)]
+        opencode: bool,
+
         /// Set up for all supported agents
-        #[arg(long, conflicts_with_all = ["claude", "cursor", "windsurf", "codex"])]
+        #[arg(long, conflicts_with_all = ["claude", "cursor", "windsurf", "codex", "opencode"])]
         all: bool,
 
-        /// Install to global/user-level config (~/.claude.json, ~/.cursor/, ~/.codeium/, ~/.codex/)
+        /// Install to global/user-level config (~/.claude.json, ~/.cursor/, ~/.codeium/, ~/.codex/, ~/.config/opencode/)
         /// so indxr is available for all projects
         #[arg(long)]
         global: bool,
